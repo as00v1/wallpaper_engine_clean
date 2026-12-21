@@ -1,0 +1,63 @@
+name: Build & Release
+
+on:
+  push:
+    tags:
+      - 'v*'          # 推送 v1.0.0 这类 tag 时触发
+  workflow_dispatch:  # 允许在 Actions 页面手动触发
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 8
+        uses: actions/setup-java@v4
+        with:
+          java-version: '8'
+          distribution: 'temurin'
+
+      - name: Build with Maven
+        run: mvn clean package -DskipTests -q
+
+      - name: Package release zip
+        run: |
+          mkdir release/
+          cp target/wallpaper-engine-clean.jar release/
+          cp start.bat stop.bat start.sh stop.sh release/
+          cp README.md release/
+
+          # Linux / macOS 打包
+          zip -r wallpaper-engine-clean-${{ github.ref_name }}-linux.zip release/
+
+          # Windows 打包（文件内容相同，仅命名区分，方便用户识别）
+          zip -r wallpaper-engine-clean-${{ github.ref_name }}-windows.zip release/
+
+          ls -la
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Wallpaper Engine Clean ${{ github.ref_name }}
+          body: |
+            ## 🖼️ Wallpaper Engine Clean ${{ github.ref_name }}
+
+            一个可视化的 Wallpaper Engine 订阅文件清理工具。
+
+            ### 📦 包含内容
+            - `wallpaper-engine-clean.jar` — 可执行 jar（Spring Boot）
+            - `start.bat` / `stop.bat` — Windows 一键启停脚本
+            - `start.sh` / `stop.sh` — Linux / macOS 一键启停脚本
+            - `README.md` — 使用说明
+
+            ### 🚀 快速开始（Windows）
+            1. 解压 zip
+            2. 安装 JDK 8+（[Adoptium](https://adoptium.net/)）
+            3. 双击 `start.bat`
+            4. 浏览器自动打开 http://localhost:18080
+          files: |
+            wallpaper-engine-clean-${{ github.ref_name }}-windows.zip
+            wallpaper-engine-clean-${{ github.ref_name }}-linux.zip
