@@ -1,0 +1,13 @@
+server:
+  port: 18080
+
+spring:
+  application:
+    name: wallpaper-engine-clean
+  mvc:
+    static-path-pattern: /**
+
+# 默认路径（可在 Web 界面中修改）
+app:
+  default-config-dir: ""   # wallpaper_engine/bin 目录，留空则在页面输入
+  default-content-dir: ""  # workshop/content/431960 目录

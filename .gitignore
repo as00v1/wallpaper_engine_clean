@@ -9,3 +9,7 @@
 
 .idea
 /target
+
+# 运行日志
+wec.log
+*.pid

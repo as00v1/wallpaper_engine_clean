@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wallpaper Engine 清理工具</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            color: #e0e0e0;
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .container { max-width: 1200px; margin: 0 auto; }
+        h1 {
+            text-align: center;
+            margin-bottom: 24px;
+            font-size: 28px;
+            background: linear-gradient(90deg, #00d4ff, #7b2ff7);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        /* 配置面板 */
+        .card {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 12px;
+            padding: 24px;
+            margin-bottom: 20px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        .card-title {
+            font-size: 16px;
+            font-weight: 600;
+            margin-bottom: 16px;
+            color: #00d4ff;
+        }
+        .form-row {
+            display: flex;
+            gap: 12px;
+            align-items: flex-start;
+            flex-wrap: wrap;
+        }
+        .form-group {
+            flex: 1;
+            min-width: 300px;
+        }
+        .form-group label {
+            display: block;
+            font-size: 13px;
+            margin-bottom: 6px;
+            color: #aaa;
+        }
+        .form-group input {
+            width: 100%;
+            padding: 10px 12px;
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-radius: 6px;
+            color: #fff;
+            font-size: 13px;
+            font-family: "Consolas", "Monaco", monospace;
+        }
+        .form-group input:focus {
+            outline: none;
+            border-color: #00d4ff;
+        }
+
+        /* 按钮 */
+        .btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 6px;
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .btn-primary {
+            background: linear-gradient(135deg, #00d4ff, #7b2ff7);
+            color: #fff;
+            margin-top: 24px;
+        }
+        .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0, 212, 255, 0.3); }
+        .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; transform: none; box-shadow: none; }
+
+        .btn-detect {
+            background: linear-gradient(135deg, #43e97b, #38f9d7);
+            color: #0f3460;
+            font-weight: 600;
+            margin-top: 24px;
+        }
+        .btn-detect:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(67, 233, 123, 0.3); }
+
+        .btn-danger {
+            background: linear-gradient(135deg, #ff416c, #ff4b2b);
+            color: #fff;
+        }
+        .btn-danger:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(255, 65, 108, 0.3); }
+        .btn-danger:disabled { opacity: 0.5; cursor: not-allowed; transform: none; box-shadow: none; }
+
+        .btn-secondary {
+            background: rgba(255, 255, 255, 0.1);
+            color: #e0e0e0;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            margin-right: 8px;
+        }
+        .btn-secondary:hover { background: rgba(255, 255, 255, 0.2); }
+
+        /* 统计面板 */
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 16px;
+            margin-bottom: 20px;
+        }
+        .stat-box {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 10px;
+            padding: 20px;
+            text-align: center;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        .stat-value {
+            font-size: 24px;
+            font-weight: 700;
+            margin-bottom: 4px;
+        }
+        .stat-label {
+            font-size: 12px;
+            color: #aaa;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        .stat-total .stat-value { color: #fff; }
+        .stat-sub .stat-value { color: #00d4ff; }
+        .stat-unsub .stat-value { color: #ff6b6b; }
+        .stat-unsub .stat-label { color: #ff9999; }
+        .stat-del .stat-value { color: #ffcc00; }
+
+        /* 进度条 */
+        .bars { margin-bottom: 20px; }
+        .bar-row { display: flex; align-items: center; margin-bottom: 8px; }
+        .bar-label { width: 80px; font-size: 12px; color: #aaa; }
+        .bar-bg { flex: 1; height: 12px; background: rgba(0, 0, 0, 0.3); border-radius: 6px; overflow: hidden; }
+        .bar-fill { height: 100%; border-radius: 6px; transition: width 0.5s ease; }
+        .bar-fill.subscribed { background: linear-gradient(90deg, #00d4ff, #00a8cc); }
+        .bar-fill.unsubscribed { background: linear-gradient(90deg, #ff6b6b, #ee5a24); }
+        .bar-text { width: 160px; text-align: right; font-size: 12px; color: #ccc; }
+
+        /* 工具栏 */
+        .toolbar {
+            display: flex;
+            gap: 12px;
+            margin-bottom: 12px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        .toolbar .spacer { flex: 1; }
+        .filter-btn {
+            padding: 6px 14px;
+            border-radius: 20px;
+            font-size: 13px;
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            color: #ccc;
+            cursor: pointer;
+        }
+        .filter-btn.active {
+            background: linear-gradient(135deg, #00d4ff, #7b2ff7);
+            color: #fff;
+            border-color: transparent;
+        }
+        .selected-info { font-size: 13px; color: #ffcc00; }
+
+        /* 表格 */
+        .table-wrap { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        th, td {
+            padding: 10px 12px;
+            text-align: left;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+        }
+        th {
+            font-weight: 500;
+            color: #888;
+            background: rgba(0, 0, 0, 0.2);
+            position: sticky;
+            top: 0;
+        }
+        tr:hover { background: rgba(255, 255, 255, 0.03); }
+        td.size, th.size { text-align: right; font-family: "Consolas", monospace; }
+        td.status { text-align: center; }
+        .badge {
+            display: inline-block;
+            padding: 2px 10px;
+            border-radius: 12px;
+            font-size: 11px;
+            font-weight: 500;
+        }
+        .badge-sub { background: rgba(0, 212, 255, 0.2); color: #00d4ff; }
+        .badge-unsub { background: rgba(255, 107, 107, 0.2); color: #ff6b6b; }
+        input[type="checkbox"] { width: 16px; height: 16px; cursor: pointer; accent-color: #00d4ff; }
+
+        /* 分页 */
+        .pagination {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 16px 0 4px;
+            flex-wrap: wrap;
+        }
+        .pagination .page-info { font-size: 12px; color: #888; margin-right: 8px; }
+        .pagination .page-size {
+            padding: 4px 8px;
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-radius: 4px;
+            color: #ccc;
+            font-size: 12px;
+        }
+        .page-btn {
+            padding: 4px 10px;
+            min-width: 32px;
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            background: rgba(255, 255, 255, 0.05);
+            color: #ccc;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+        }
+        .page-btn:hover:not(:disabled) { background: rgba(0, 212, 255, 0.15); border-color: #00d4ff; color: #fff; }
+        .page-btn.active { background: linear-gradient(135deg, #00d4ff, #7b2ff7); color: #fff; border-color: transparent; }
+        .page-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+        .page-jump {
+            font-size: 12px;
+            color: #888;
+            margin-left: 8px;
+        }
+        .page-jump input {
+            width: 48px;
+            padding: 3px 6px;
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-radius: 4px;
+            color: #fff;
+            text-align: center;
+            font-size: 12px;
+        }
+
+        /* 提示 */
+        .msg {
+            padding: 12px 16px;
+            border-radius: 8px;
+            margin-bottom: 16px;
+            font-size: 13px;
+        }
+        .msg-error { background: rgba(255, 65, 108, 0.15); color: #ff6b6b; border: 1px solid rgba(255, 65, 108, 0.3); }
+        .msg-success { background: rgba(0, 255, 136, 0.1); color: #00ff88; border: 1px solid rgba(0, 255, 136, 0.3); }
+        .msg-info { background: rgba(0, 212, 255, 0.1); color: #00d4ff; border: 1px solid rgba(0, 212, 255, 0.3); }
+
+        .empty { text-align: center; padding: 60px 20px; color: #666; }
+        .empty-icon { font-size: 48px; margin-bottom: 12px; }
+
+        /* 确认弹窗 */
+        .modal-overlay {
+            position: fixed; inset: 0;
+            background: rgba(0, 0, 0, 0.7);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+        }
+        .modal-overlay.show { display: flex; }
+        .modal {
+            background: #1e1e36;
+            border-radius: 12px;
+            padding: 28px;
+            max-width: 480px;
+            width: 90%;
+            border: 1px solid rgba(255, 255, 255, 0.15);
+        }
+        .modal h3 { margin-bottom: 12px; color: #ff6b6b; }
+        .modal p { margin-bottom: 20px; color: #ccc; font-size: 14px; line-height: 1.6; }
+        .modal .actions { display: flex; gap: 12px; justify-content: flex-end; }
+        .danger-summary {
+            background: rgba(255, 65, 108, 0.1);
+            border: 1px solid rgba(255, 65, 108, 0.25);
+            border-radius: 6px;
+            padding: 12px;
+            margin-bottom: 16px;
+            font-size: 13px;
+        }
+        .danger-summary div { margin-bottom: 4px; }
+
+        @media (max-width: 720px) {
+            .stats { grid-template-columns: repeat(2, 1fr); }
+            .form-group { min-width: 100%; }
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>🖼️ Wallpaper Engine 清理工具</h1>
+
+    <!-- 配置面板 -->
+    <div class="card">
+        <div class="card-title">① 配置路径</div>
+        <div id="msgBox"></div>
+        <div class="form-row">
+            <div class="form-group">
+                <label>Wallpaper Engine bin 目录 (含 workshopcache.json)</label>
+                <input type="text" id="configDir" placeholder="例如：E:\Program Files (x86)\Steam\steamapps\common\wallpaper_engine\bin">
+            </div>
+            <div class="form-group">
+                <label>Workshop content 目录 (431960)</label>
+                <input type="text" id="contentDir" placeholder="例如：E:\Program Files (x86)\Steam\steamapps\workshop\content\431960">
+            </div>
+        </div>
+        <button class="btn btn-detect" id="detectBtn" onclick="doDetect()">✨ 自动检测 Steam 路径</button>
+        <button class="btn btn-primary" id="scanBtn" onclick="doScan()">🔍 开始扫描</button>
+    </div>
+
+    <!-- 扫描结果 -->
+    <div id="resultArea" style="display:none;">
+        <!-- 统计 -->
+        <div class="stats">
+            <div class="stat-box stat-total">
+                <div class="stat-value" id="statTotalSize">-</div>
+                <div class="stat-label">总占用</div>
+            </div>
+            <div class="stat-box stat-sub">
+                <div class="stat-value" id="statSubSize">-</div>
+                <div class="stat-label">已订阅</div>
+            </div>
+            <div class="stat-box stat-unsub">
+                <div class="stat-value" id="statUnsubSize">-</div>
+                <div class="stat-label">可清理</div>
+            </div>
+            <div class="stat-box stat-del">
+                <div class="stat-value" id="statDelCount">0</div>
+                <div class="stat-label">已勾选删除</div>
+            </div>
+        </div>
+
+        <!-- 进度条 -->
+        <div class="card bars">
+            <div class="bar-row">
+                <span class="bar-label">已订阅</span>
+                <div class="bar-bg"><div class="bar-fill subscribed" id="barSubscribed"></div></div>
+                <span class="bar-text" id="barSubscribedText">-</span>
+            </div>
+            <div class="bar-row">
+                <span class="bar-label">未订阅</span>
+                <div class="bar-bg"><div class="bar-fill unsubscribed" id="barUnsubscribed"></div></div>
+                <span class="bar-text" id="barUnsubscribedText">-</span>
+            </div>
+        </div>
+
+        <!-- 工具栏 + 表格 + 分页 -->
+        <div class="card">
+            <div class="toolbar">
+                <button class="filter-btn active" onclick="setFilter('all', this)">全部</button>
+                <button class="filter-btn" onclick="setFilter('subscribed', this)">已订阅</button>
+                <button class="filter-btn" onclick="setFilter('unsubscribed', this)">可清理</button>
+                <div class="spacer"></div>
+                <button class="btn btn-secondary" onclick="selectAllVisible()">全选当前</button>
+                <button class="btn btn-secondary" onclick="clearSelection()">清空选择</button>
+                <span class="selected-info" id="selectedInfo">已选 0 项</span>
+                <button class="btn btn-danger" id="deleteBtn" onclick="confirmDelete()" disabled>🗑️ 删除所选</button>
+            </div>
+
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                    <tr>
+                        <th style="width:40px;"><input type="checkbox" id="checkAll" onchange="toggleAll(this)"></th>
+                        <th>标题 / Workshop ID</th>
+                        <th class="size">大小</th>
+                        <th class="status">状态</th>
+                    </tr>
+                    </thead>
+                    <tbody id="tableBody"></tbody>
+                </table>
+            </div>
+            <div class="empty" id="emptyHint" style="display:none;">
+                <div class="empty-icon">📭</div>
+                <div>没有符合条件的壁纸</div>
+            </div>
+
+            <!-- 分页控件 -->
+            <div class="pagination" id="pagination">
+                <span class="page-info" id="pageInfo">共 0 条</span>
+                <select class="page-size" id="pageSize" onchange="changePageSize(this.value)">
+                    <option value="10">10 / 页</option>
+                    <option value="20" selected>20 / 页</option>
+                    <option value="50">50 / 页</option>
+                    <option value="100">100 / 页</option>
+                </select>
+                <button class="page-btn" id="btnFirst" onclick="gotoPage(1)" disabled>«</button>
+                <button class="page-btn" id="btnPrev" onclick="gotoPage(currentPage-1)" disabled>‹</button>
+                <span id="pageNumbers"></span>
+                <button class="page-btn" id="btnNext" onclick="gotoPage(currentPage+1)" disabled>›</button>
+                <button class="page-btn" id="btnLast" onclick="gotoPage(totalPages)" disabled>»</button>
+                <span class="page-jump">跳转<input type="number" id="pageJump" min="1" value="1" style="width:50px;" onkeydown="if(event.key==='Enter'){var v=parseInt(this.value);if(v>=1&&v<=totalPages)gotoPage(v);this.value=currentPage;}">页</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 确认弹窗 -->
+<div class="modal-overlay" id="confirmModal">
+    <div class="modal">
+        <h3>⚠️ 确认删除</h3>
+        <p>以下壁纸将被<b style="color:#ff6b6b">永久删除</b>，此操作不可恢复：</p>
+        <div class="danger-summary" id="dangerSummary"></div>
+        <div class="actions">
+            <button class="btn btn-secondary" onclick="closeModal()">取消</button>
+            <button class="btn btn-danger" onclick="doDelete()">确认删除</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    let scanResult = null;
+    let currentFilter = 'all';
+    let selectedIds = new Set();
+
+    // 分页状态
+    let currentPage = 1;
+    let pageSize = 20;
+    let totalPages = 0;
+
+    // 页面加载时尝试填入默认路径
+    fetch('/api/defaults').then(r => r.json()).then(r => {
+        if (r.success) {
+            if (r.data.configDir) document.getElementById('configDir').value = r.data.configDir;
+            if (r.data.contentDir) document.getElementById('contentDir').value = r.data.contentDir;
+        }
+    });
+
+    function showMsg(type, text) {
+        const box = document.getElementById('msgBox');
+        box.innerHTML = `<div class="msg msg-${type}">${text}</div>`;
+        if (type !== 'error') setTimeout(() => box.innerHTML = '', 5000);
+    }
+
+    // ============== 自动检测 ==============
+    async function doDetect() {
+        const btn = document.getElementById('detectBtn');
+        btn.disabled = true;
+        btn.textContent = '检测中...';
+        try {
+            const resp = await fetch('/api/auto-detect');
+            const data = await resp.json();
+            if (!data.success || !data.data.found) {
+                showMsg('info', '未自动检测到 Steam 安装路径，请手动填写');
+                return;
+            }
+            const d = data.data;
+            document.getElementById('configDir').value = d.configDir || '';
+            document.getElementById('contentDir').value = d.contentDir || '';
+            const configOk = d.configExists ? '✅' : '⚠️ (workshopcache.json 未找到)';
+            const contentOk = d.contentExists ? '✅' : '⚠️ (目录不存在)';
+            showMsg('success',
+                `检测到 Steam: ${d.steamDir}<br>` +
+                `配置路径 ${configOk}，内容目录 ${contentOk}`
+            );
+        } catch (e) {
+            showMsg('error', '自动检测失败: ' + e.message);
+        } finally {
+            btn.disabled = false;
+            btn.textContent = '✨ 自动检测 Steam 路径';
+        }
+    }
+
+    // ============== 扫描 ==============
+    async function doScan() {
+        const configDir = document.getElementById('configDir').value.trim();
+        const contentDir = document.getElementById('contentDir').value.trim();
+        if (!configDir || !contentDir) {
+            showMsg('error', '请先填写两个路径（或点击"自动检测 Steam 路径"）');
+            return;
+        }
+
+        const btn = document.getElementById('scanBtn');
+        btn.disabled = true;
+        btn.textContent = '扫描中...';
+        showMsg('info', '正在扫描，请稍候...');
+
+        try {
+            const resp = await fetch('/api/scan', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ configDir, contentDir })
+            });
+            const data = await resp.json();
+            if (!data.success) {
+                showMsg('error', data.message);
+                document.getElementById('resultArea').style.display = 'none';
+                return;
+            }
+            scanResult = data.data;
+            selectedIds.clear();
+            currentPage = 1;
+            renderStats();
+            renderTable();
+            showMsg('success', `扫描完成，共 ${scanResult.wallpapers.length} 个壁纸`);
+        } catch (e) {
+            showMsg('error', '请求失败: ' + e.message);
+        } finally {
+            btn.disabled = false;
+            btn.textContent = '🔍 开始扫描';
+        }
+    }
+
+    function fmtSize(bytes) {
+        if (bytes < 1024) return bytes + ' B';
+        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(2) + ' KB';
+        if (bytes < 1024 * 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+        return (bytes / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+    }
+
+    function renderStats() {
+        const r = scanResult;
+        document.getElementById('statTotalSize').textContent = fmtSize(r.totalSize);
+        document.getElementById('statSubSize').textContent = r.subscribedCount + ' 个 · ' + fmtSize(r.subscribedSize);
+        document.getElementById('statUnsubSize').textContent = r.unsubscribedCount + ' 个 · ' + fmtSize(r.unsubscribedSize);
+        document.getElementById('statDelCount').textContent = selectedIds.size;
+
+        const pctSub = r.totalSize ? (r.subscribedSize / r.totalSize * 100) : 0;
+        const pctUnsub = r.totalSize ? (r.unsubscribedSize / r.totalSize * 100) : 0;
+        document.getElementById('barSubscribed').style.width = pctSub + '%';
+        document.getElementById('barSubscribedText').textContent = fmtSize(r.subscribedSize) + ' (' + pctSub.toFixed(1) + '%)';
+        document.getElementById('barUnsubscribed').style.width = pctUnsub + '%';
+        document.getElementById('barUnsubscribedText').textContent = fmtSize(r.unsubscribedSize) + ' (' + pctUnsub.toFixed(1) + '%)';
+
+        document.getElementById('resultArea').style.display = 'block';
+    }
+
+    // ============== 过滤 + 分页 ==============
+    function getFilteredList() {
+        let list = scanResult.wallpapers;
+        if (currentFilter === 'subscribed') list = list.filter(w => w.subscribed);
+        else if (currentFilter === 'unsubscribed') list = list.filter(w => !w.subscribed);
+        return list;
+    }
+
+    function setFilter(filter, btn) {
+        currentFilter = filter;
+        document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentPage = 1;
+        renderTable();
+    }
+
+    function changePageSize(val) {
+        pageSize = parseInt(val);
+        currentPage = 1;
+        renderTable();
+    }
+
+    function gotoPage(n) {
+        if (n < 1 || n > totalPages) return;
+        currentPage = n;
+        renderTable();
+    }
+
+    function renderTable() {
+        const all = getFilteredList();
+        totalPages = Math.max(1, Math.ceil(all.length / pageSize));
+        if (currentPage > totalPages) currentPage = totalPages;
+        const start = (currentPage - 1) * pageSize;
+        const end = start + pageSize;
+        const pageList = all.slice(start, end);
+
+        // 渲染分页控件
+        renderPagination(all.length);
+
+        const tbody = document.getElementById('tableBody');
+        const empty = document.getElementById('emptyHint');
+        tbody.innerHTML = '';
+
+        if (pageList.length === 0) {
+            empty.style.display = 'block';
+        } else {
+            empty.style.display = 'none';
+            pageList.forEach(w => {
+                const tr = document.createElement('tr');
+                const checked = selectedIds.has(w.workshopId) ? 'checked' : '';
+                const statusBadge = w.subscribed
+                    ? `<span class="badge badge-sub">✅ 已订阅</span>`
+                    : `<span class="badge badge-unsub">❌ 已取消</span>`;
+                tr.innerHTML = `
+                    <td><input type="checkbox" data-id="${w.workshopId}" ${checked} onchange="toggleSelect('${w.workshopId}', this.checked)"></td>
+                    <td>
+                        <div style="font-weight:500;color:#fff;">${escapeHtml(w.title)}</div>
+                        <div style="font-size:11px;color:#666;font-family:Consolas,monospace;">${w.workshopId}</div>
+                    </td>
+                    <td class="size">${fmtSize(w.size)}</td>
+                    <td class="status">${statusBadge}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        // 当前页是否全选
+        const checkAll = document.getElementById('checkAll');
+        if (pageList.length > 0 && pageList.every(w => selectedIds.has(w.workshopId))) {
+            checkAll.checked = true;
+            checkAll.indeterminate = false;
+        } else if (pageList.some(w => selectedIds.has(w.workshopId))) {
+            checkAll.checked = false;
+            checkAll.indeterminate = true;
+        } else {
+            checkAll.checked = false;
+            checkAll.indeterminate = false;
+        }
+
+        updateSelectedInfo();
+    }
+
+    function renderPagination(totalItems) {
+        document.getElementById('pageInfo').textContent = `共 ${totalItems} 条`;
+        document.getElementById('btnFirst').disabled = currentPage <= 1;
+        document.getElementById('btnPrev').disabled = currentPage <= 1;
+        document.getElementById('btnNext').disabled = currentPage >= totalPages;
+        document.getElementById('btnLast').disabled = currentPage >= totalPages;
+
+        // 页码数字：最多显示 7 个
+        const container = document.getElementById('pageNumbers');
+        container.innerHTML = '';
+        const maxVisible = 7;
+        let startPage, endPage;
+        if (totalPages <= maxVisible) {
+            startPage = 1;
+            endPage = totalPages;
+        } else {
+            startPage = Math.max(1, currentPage - 3);
+            endPage = Math.min(totalPages, startPage + maxVisible - 1);
+            if (endPage - startPage < maxVisible - 1) {
+                startPage = Math.max(1, endPage - maxVisible + 1);
+            }
+        }
+
+        if (startPage > 1) {
+            container.appendChild(makePageBtn(1));
+            if (startPage > 2) container.appendChild(makeEllipsis());
+        }
+        for (let i = startPage; i <= endPage; i++) {
+            container.appendChild(makePageBtn(i));
+        }
+        if (endPage < totalPages) {
+            if (endPage < totalPages - 1) container.appendChild(makeEllipsis());
+            container.appendChild(makePageBtn(totalPages));
+        }
+    }
+
+    function makePageBtn(n) {
+        const b = document.createElement('button');
+        b.className = 'page-btn';
+        if (n === currentPage) b.classList.add('active');
+        b.textContent = n;
+        b.onclick = () => gotoPage(n);
+        return b;
+    }
+
+    function makeEllipsis() {
+        const s = document.createElement('span');
+        s.style.cssText = 'padding:0 4px;color:#666;';
+        s.textContent = '...';
+        return s;
+    }
+
+    function escapeHtml(str) {
+        return String(str || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    // ============== 选择逻辑 ==============
+    function toggleSelect(id, checked) {
+        if (checked) selectedIds.add(id);
+        else selectedIds.delete(id);
+        updateSelectedInfo();
+    }
+
+    function toggleAll(cb) {
+        const all = getFilteredList();
+        const start = (currentPage - 1) * pageSize;
+        const end = start + pageSize;
+        all.slice(start, end).forEach(w => {
+            if (cb.checked) selectedIds.add(w.workshopId);
+            else selectedIds.delete(w.workshopId);
+        });
+        renderTable();
+    }
+
+    function selectAllVisible() {
+        getFilteredList().forEach(w => selectedIds.add(w.workshopId));
+        renderTable();
+    }
+
+    function clearSelection() {
+        selectedIds.clear();
+        renderTable();
+    }
+
+    function updateSelectedInfo() {
+        document.getElementById('selectedInfo').textContent = '已选 ' + selectedIds.size + ' 项';
+        document.getElementById('statDelCount').textContent = selectedIds.size;
+        document.getElementById('deleteBtn').disabled = selectedIds.size === 0;
+    }
+
+    // ============== 删除流程 ==============
+    function confirmDelete() {
+        if (selectedIds.size === 0) return;
+        const deletable = scanResult.wallpapers.filter(w => selectedIds.has(w.workshopId) && !w.subscribed);
+        if (deletable.length === 0) {
+            showMsg('error', '只能删除已取消订阅的壁纸（带红色 ❌ 标记）');
+            return;
+        }
+
+        const totalBytes = deletable.reduce((s, w) => s + w.size, 0);
+        document.getElementById('dangerSummary').innerHTML = `
+            <div>📋 数量：<b style="color:#ff6b6b;">${deletable.length}</b> 个壁纸</div>
+            <div>💾 空间：<b style="color:#ff6b6b;">${fmtSize(totalBytes)}</b></div>
+            <div>⚠️ 删除后无法恢复</div>
+        `;
+        document.getElementById('confirmModal').classList.add('show');
+    }
+
+    function closeModal() {
+        document.getElementById('confirmModal').classList.remove('show');
+    }
+
+    async function doDelete() {
+        const contentDir = document.getElementById('contentDir').value.trim();
+        const ids = Array.from(selectedIds).filter(id => {
+            const w = scanResult.wallpapers.find(x => x.workshopId === id);
+            return w && !w.subscribed;
+        });
+        if (ids.length === 0) { closeModal(); return; }
+
+        closeModal();
+        const btn = document.getElementById('deleteBtn');
+        btn.disabled = true;
+        btn.textContent = '删除中...';
+        showMsg('info', '正在删除...');
+
+        try {
+            const resp = await fetch('/api/delete', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ contentDir, ids })
+            });
+            const data = await resp.json();
+            if (!data.success) {
+                showMsg('error', data.message);
+            } else {
+                const deleted = data.data || [];
+                deleted.forEach(id => selectedIds.delete(id));
+                showMsg('success', `成功删除 ${deleted.length} 个壁纸，正在刷新...`);
+                setTimeout(doScan, 500);
+            }
+        } catch (e) {
+            showMsg('error', '删除请求失败: ' + e.message);
+        } finally {
+            btn.textContent = '🗑️ 删除所选';
+            updateSelectedInfo();
+        }
+    }
+</script>
+</body>
+</html>
