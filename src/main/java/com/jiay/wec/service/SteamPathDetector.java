@@ -3,6 +3,7 @@ package com.jiay.wec.service;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -10,30 +11,43 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 自动检测 Steam 安装路径
+ * 跨平台 Steam 安装路径自动检测
+ *
+ * Windows:  注册表 + 盘符扫描
+ * Linux:    ~/.steam/steam, ~/.local/share/Steam, /opt/steam 等
+ * macOS:    ~/Library/Application Support/Steam, ~/.steam/steam
  */
 public class SteamPathDetector {
 
     /** Steam Workshop 内容目录（431960 是 Wallpaper Engine 的 AppID） */
     public static final String CONTENT_APP_ID = "431960";
 
+    private static final String OS = System.getProperty("os.name", "").toLowerCase();
+
     /**
      * 检测 Steam 安装路径
      * 返回 { configDir, contentDir, steamDir } 或 null 表示未找到
      */
     public static DetectedPaths detect() {
-        // 1. 先查注册表
-        String steamDir = queryRegistry();
+        String steamDir = null;
 
-        // 2. 再查常见默认路径
-        if (steamDir == null || steamDir.isEmpty()) {
-            steamDir = guessDefaultPaths();
+        if (isWindows()) {
+            // Windows: 先查注册表，再查盘符
+            steamDir = queryRegistry();
+            if (steamDir == null) {
+                steamDir = guessWindowsPaths();
+            }
+        } else if (isMac()) {
+            steamDir = guessMacPaths();
+        } else if (isLinux()) {
+            steamDir = guessLinuxPaths();
         }
 
         if (steamDir == null || steamDir.isEmpty()) {
             return null;
         }
 
+        // 构造壁纸配置目录（Steam 根目录下的子路径）
         Path binDir = Paths.get(steamDir, "steamapps", "common", "wallpaper_engine", "bin");
         Path contentDir = Paths.get(steamDir, "steamapps", "workshop", "content", CONTENT_APP_ID);
 
@@ -47,11 +61,26 @@ public class SteamPathDetector {
         return result;
     }
 
+    public static boolean isWindows() {
+        return OS.contains("windows");
+    }
+
+    public static boolean isMac() {
+        return OS.contains("mac") || OS.contains("darwin");
+    }
+
+    public static boolean isLinux() {
+        return OS.contains("nux") || OS.contains("nix") || OS.contains("aix");
+    }
+
+    // =============== Windows 检测 ===============
+
     /**
-     * 查询 Windows 注册表找 Steam 安装路径
-     * 先查 HKCU\Software\Valve\Steam，再查 HKLM
+     * 查 Windows 注册表找 Steam 安装路径
      */
     private static String queryRegistry() {
+        if (!isWindows()) return null;
+
         String[] regPaths = {
                 "HKCU\\Software\\Valve\\Steam",
                 "HKLM\\Software\\Valve\\Steam",
@@ -73,12 +102,8 @@ public class SteamPathDetector {
         return null;
     }
 
-    /**
-     * 用 cmd /c query 读取注册表值
-     */
     private static String readRegistry(String regPath, String valueName) {
         try {
-            // 避免因 Windows 注册表重定向导致 32/64 位问题，同时查 32 位视图
             String[] commands = {
                     "cmd", "/c", "reg", "query", regPath, "/v", valueName, "/reg:32",
                     "cmd", "/c", "reg", "query", regPath, "/v", valueName
@@ -90,22 +115,16 @@ public class SteamPathDetector {
                     String line;
                     while ((line = reader.readLine()) != null) {
                         line = line.trim();
-                        // 输出类似: "    SteamPath    REG_SZ    E:\Program Files (x86)\Steam"
                         if (line.startsWith(valueName)) {
-                            // 去掉前面的 valueName + REG_xxx 类型
                             int idx = line.indexOf("REG_SZ");
                             if (idx >= 0) {
                                 String after = line.substring(idx + "REG_SZ".length()).trim();
-                                if (!after.isEmpty()) {
-                                    return after;
-                                }
+                                if (!after.isEmpty()) return after;
                             }
                             int idx2 = line.indexOf("REG_EXPAND_SZ");
                             if (idx2 >= 0) {
                                 String after = line.substring(idx2 + "REG_EXPAND_SZ".length()).trim();
-                                if (!after.isEmpty()) {
-                                    return after;
-                                }
+                                if (!after.isEmpty()) return after;
                             }
                         }
                     }
@@ -113,26 +132,22 @@ public class SteamPathDetector {
                 p.waitFor();
             }
         } catch (Exception ignored) {
-            // 读注册表失败就忽略
         }
         return null;
     }
 
     /**
-     * 猜测常见默认安装路径
+     * 猜测 Windows 盘符上的常见 Steam 路径
      */
-    private static String guessDefaultPaths() {
-        // 收集所有可能的盘符
-        List<String> drives = new ArrayList<>();
-        File[] roots = File.listRoots();
-        if (roots != null) {
-            for (File r : roots) {
-                String rootPath = r.getAbsolutePath(); // 如 "C:\"
-                String driveLetter = rootPath.substring(0, 1);
-                drives.add(driveLetter);
+    private static String guessWindowsPaths() {
+        List<String> roots = new ArrayList<>();
+        File[] files = File.listRoots();
+        if (files != null) {
+            for (File f : files) {
+                roots.add(f.getAbsolutePath().replace("\\", "").replace("/", "")); // "C:"
             }
         }
-        // 常用默认路径模板
+
         String[] templates = {
                 "%s:\\Program Files (x86)\\Steam",
                 "%s:\\Program Files\\Steam",
@@ -141,20 +156,84 @@ public class SteamPathDetector {
                 "%s:\\Program Files (x86)\\Valve\\Steam"
         };
 
-        for (String drive : drives) {
+        for (String drive : roots) {
             for (String tpl : templates) {
                 String candidate = String.format(tpl, drive);
-                File dir = new File(candidate);
-                if (dir.isDirectory()) {
-                    // 进一步验证是否真的是 Steam 目录
-                    File steamExe = new File(candidate, "Steam.exe");
-                    if (steamExe.exists() || new File(candidate, "steamapps").isDirectory()) {
-                        return candidate;
-                    }
-                }
+                if (isSteamDir(candidate)) return candidate;
             }
         }
         return null;
+    }
+
+    // =============== Linux 检测 ===============
+
+    /**
+     * 猜测 Linux 常见 Steam 路径
+     */
+    private static String guessLinuxPaths() {
+        String home = System.getProperty("user.home", "");
+        String[] templates;
+        if (home != null && !home.isEmpty()) {
+            templates = new String[]{
+                    home + "/.steam/steam",
+                    home + "/.local/share/Steam",
+                    home + "/.steam",
+                    "/opt/steam",
+                    "/usr/games/steam",
+                    "/usr/local/games/steam",
+                    "/var/games/steam"
+            };
+        } else {
+            templates = new String[]{
+                    "/opt/steam",
+                    "/usr/games/steam",
+                    "/usr/local/games/steam",
+                    "/var/games/steam"
+            };
+        }
+
+        for (String candidate : templates) {
+            if (isSteamDir(candidate)) return candidate;
+        }
+        return null;
+    }
+
+    // =============== macOS 检测 ===============
+
+    /**
+     * 猜测 macOS 常见 Steam 路径
+     */
+    private static String guessMacPaths() {
+        String home = System.getProperty("user.home", "");
+        if (home == null || home.isEmpty()) return null;
+
+        String[] templates = {
+                home + "/Library/Application Support/Steam",
+                home + "/.steam/steam",
+                home + "/.steam"
+        };
+
+        for (String candidate : templates) {
+            if (isSteamDir(candidate)) return candidate;
+        }
+        return null;
+    }
+
+    // =============== 公共工具 ===============
+
+    /**
+     * 判断一个目录是否真的是 Steam 根目录
+     * 验证点：steamapps 子目录存在，或者（Windows 下 Steam.exe 存在）
+     */
+    private static boolean isSteamDir(String path) {
+        File dir = new File(path);
+        if (!dir.isDirectory()) return false;
+        // 优先验证 steamapps 子目录
+        File steamapps = new File(dir, "steamapps");
+        if (steamapps.isDirectory()) return true;
+        // Windows 下额外检查 Steam.exe
+        if (isWindows() && new File(dir, "Steam.exe").exists()) return true;
+        return false;
     }
 
     /**
